@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KUTAWARINGIN SCREEN MONITOR</title>
+<style>
+  body { font-family: sans-serif; max-width: 960px; margin: auto; padding: 16px; }
+  button, input { font-size: 16px; padding: 10px; margin: 4px 0; }
+  video { width: 100%; background: #000; margin-top: 12px; }
+  #kode { font-size: 24px; font-weight: bold; letter-spacing: 2px; }
+</style>
+</head>
+<body>
+<h2>KUTAWARINGIN SCREEN MONITOR</h2>
+
+<div id="menu">
+  <button id="btnBagikan">Bagikan Layar (Laptop)</button>
+  <hr>
+  <input id="inputKode" placeholder="Kode sesi" autocomplete="off">
+  <button id="btnTonton">Tonton</button>
+</div>
+
+<p id="kode"></p>
+<p id="status"></p>
+<button id="btnPenuh" hidden>Layar Penuh</button>
+<video id="video" autoplay playsinline muted></video>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const AWALAN = 'kutawaringin-';
+const $ = id => document.getElementById(id);
+const status = teks => $('status').textContent = teks;
+
+function buatKode() {
+  const acak = crypto.getRandomValues(new Uint8Array(5));
+  return Array.from(acak, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+// ===== LAPTOP SUMBER =====
+$('btnBagikan').onclick = async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    return status('Browser ini tidak mendukung berbagi layar. Gunakan Chrome/Edge di laptop.');
+  }
+  let layar;
+  try {
+    layar = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'monitor' }, // utamakan pilihan "Seluruh Layar"
+      audio: false
+    });
+    layar.getVideoTracks()[0].contentHint = 'detail'; // utamakan ketajaman teks
+  } catch (e) {
+    return status('Berbagi layar dibatalkan atau gagal: ' + e.message);
+  }
+
+  $('menu').hidden = true;
+  $('video').srcObject = layar;
+  status('Menyiapkan sesi...');
+
+  const kode = buatKode();
+  const peer = new Peer(AWALAN + kode);
+
+  peer.on('open', () => {
+    $('kode').textContent = 'Kode sesi: ' + kode;
+    status('Berikan kode ini kepada penonton.');
+  });
+
+  peer.on('connection', conn => {
+    conn.on('open', () => {
+      if (!layar.active) return conn.close();
+      // Setiap penonton harus disetujui pemilik layar
+      if (!confirm('Ada perangkat ingin menonton layar Anda. Izinkan?')) {
+        conn.send('ditolak');
+        return;
+      }
+      peer.call(conn.peer, layar);
+      status('Penonton terhubung.');
+    });
+  });
+
+  peer.on('error', e => status('Error: ' + e.type));
+
+  layar.getVideoTracks()[0].onended = () => {
+    peer.destroy();
+    $('kode').textContent = '';
+    $('menu').hidden = false;
+    status('Berbagi layar dihentikan.');
+  };
+};
+
+// ===== PENONTON (HP ANDROID / LAPTOP) =====
+$('btnTonton').onclick = () => {
+  const kode = $('inputKode').value.trim().toUpperCase();
+  if (!kode) return status('Masukkan kode sesi.');
+
+  $('menu').hidden = true;
+  status('Menghubungkan...');
+  const peer = new Peer();
+
+  const selesai = pesan => {
+    peer.destroy();
+    $('video').srcObject = null;
+    $('btnPenuh').hidden = true;
+    $('menu').hidden = false;
+    status(pesan);
+  };
+
+  peer.on('open', () => {
+    const conn = peer.connect(AWALAN + kode);
+    conn.on('open', () => status('Menunggu persetujuan pemilik layar...'));
+    conn.on('data', d => { if (d === 'ditolak') selesai('Permintaan ditolak.'); });
+    conn.on('close', () => { if (!peer.destroyed) selesai('Sesi berakhir.'); });
+  });
+
+  peer.on('call', call => {
+    call.answer();
+    call.on('stream', stream => {
+      $('video').srcObject = stream;
+      $('video').play().catch(() => {});
+      $('btnPenuh').hidden = false;
+      status('Terhubung.');
+    });
+  });
+
+  peer.on('error', e => selesai('Gagal terhubung: ' + e.type));
+};
+
+$('btnPenuh').onclick = () => $('video').requestFullscreen();
+</script>
+</body>
+</html>
