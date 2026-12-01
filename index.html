@@ -94,10 +94,19 @@ $('btnTonton').onclick = () => {
   if (!kode) return status('Masukkan kode sesi.');
 
   $('menu').hidden = true;
-  status('Menghubungkan...');
+  status('Tahap 1: Menghubungi server PeerJS...');
   const peer = new Peer();
 
+  let tahap = 1;
+  let ice = '-';
+  const batasWaktu = setTimeout(() => {
+    status(tahap === 1
+      ? 'MACET Tahap 1: server PeerJS belum tersambung. Periksa internet atau coba jaringan lain.'
+      : 'MACET Tahap 2: belum tersambung ke laptop (ICE: ' + ice + '). Pastikan sesi di laptop masih aktif.');
+  }, 30000);
+
   const selesai = pesan => {
+    clearTimeout(batasWaktu);
     peer.destroy();
     $('video').srcObject = null;
     $('btnPenuh').hidden = true;
@@ -106,8 +115,14 @@ $('btnTonton').onclick = () => {
   };
 
   peer.on('open', () => {
+    tahap = 2;
+    status('Tahap 2: Server tersambung. Mencari laptop...');
     const conn = peer.connect(AWALAN + kode);
-    conn.on('open', () => status('Menunggu persetujuan pemilik layar...'));
+    conn.on('iceStateChanged', s => ice = s);
+    conn.on('open', () => {
+      clearTimeout(batasWaktu);
+      status('Tahap 3: Menunggu persetujuan pemilik layar...');
+    });
     conn.on('data', d => { if (d === 'ditolak') selesai('Permintaan ditolak.'); });
     conn.on('close', () => { if (!peer.destroyed) selesai('Sesi berakhir.'); });
   });
