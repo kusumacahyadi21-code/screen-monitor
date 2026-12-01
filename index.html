@@ -23,12 +23,14 @@
 
 <p id="kode"></p>
 <p id="status"></p>
+<div id="izin"></div>
 <button id="btnPenuh" hidden>Layar Penuh</button>
 <video id="video" autoplay playsinline muted></video>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const AWALAN = 'kutawaringin-';
+const JUDUL = document.title;
 const $ = id => document.getElementById(id);
 const status = teks => $('status').textContent = teks;
 
@@ -68,13 +70,32 @@ $('btnBagikan').onclick = async () => {
   peer.on('connection', conn => {
     conn.on('open', () => {
       if (!layar.active) return conn.close();
-      // Setiap penonton harus disetujui pemilik layar
-      if (!confirm('Ada perangkat ingin menonton layar Anda. Izinkan?')) {
-        conn.send('ditolak');
-        return;
-      }
-      peer.call(conn.peer, layar);
-      status('Penonton terhubung.');
+      // Setiap penonton harus disetujui pemilik layar lewat tombol di halaman
+      const baris = document.createElement('div');
+      const label = document.createElement('b');
+      label.textContent = 'Ada perangkat ingin menonton: ';
+      const tombol = (teks, aksi) => {
+        const b = document.createElement('button');
+        b.textContent = teks;
+        b.onclick = () => { baris.remove(); document.title = JUDUL; aksi(); };
+        return b;
+      };
+      baris.append(
+        label,
+        tombol('Izinkan', () => {
+          if (!layar.active || !conn.open) return status('Permintaan sudah tidak aktif.');
+          peer.call(conn.peer, layar);
+          status('Penonton diizinkan. Mengirim tampilan layar...');
+        }),
+        ' ',
+        tombol('Tolak', () => {
+          if (conn.open) conn.send('ditolak');
+          status('Permintaan ditolak.');
+        })
+      );
+      conn.on('close', () => { baris.remove(); document.title = JUDUL; });
+      $('izin').append(baris);
+      document.title = '(!) Permintaan menonton';
     });
   });
 
@@ -82,6 +103,8 @@ $('btnBagikan').onclick = async () => {
 
   layar.getVideoTracks()[0].onended = () => {
     peer.destroy();
+    $('izin').replaceChildren();
+    document.title = JUDUL;
     $('kode').textContent = '';
     $('menu').hidden = false;
     status('Berbagi layar dihentikan.');
